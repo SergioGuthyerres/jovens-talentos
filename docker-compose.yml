@@ -1,0 +1,14 @@
+# PostgreSQL local para desenvolvimento. Uso: docker compose up -d
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: jovens
+      POSTGRES_PASSWORD: jovens
+      POSTGRES_DB: jovens_talentos
+    ports:
+      - "5433:5432"
+    volumes:
+      - dados:/var/lib/postgresql/data
+volumes:
+  dados:
