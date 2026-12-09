@@ -20,7 +20,7 @@ export function MenuTopo({ usuario }: { usuario: Usuario }) {
         <Link href="/" aria-label="Início"><Marca /></Link>
         <nav aria-label="Principal" className="order-last -mx-1 flex w-full gap-1 overflow-x-auto sm:order-none sm:w-auto">
           {ITENS.map((i) => <NavLink key={i.href} href={i.href}>{i.rotulo}</NavLink>)}
-          {pode(usuario.papel, "gerenciarUsuarios") && <NavLink href="/admin/usuarios">Usuários</NavLink>}
+          {pode(usuario.papel, "gerenciarUsuarios") && <><NavLink href="/admin/usuarios">Usuários</NavLink><NavLink href="/admin/historico">Histórico</NavLink></>}
         </nav>
         <div className="ml-auto flex items-center gap-3 text-sm">
           <span className="hidden text-muted-foreground md:inline">{usuario.nome} · {usuario.papel === "admin" ? "Administrador" : "Tutor"}</span>

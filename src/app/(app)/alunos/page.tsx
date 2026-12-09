@@ -4,6 +4,9 @@ import { UserSearch } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { EstadoVazio } from "@/components/estado-vazio";
 import { FiltrosAlunos } from "@/components/alunos/filtros";
+import { AcoesAluno } from "@/components/alunos/acoes-aluno";
+import { buttonVariants } from "@/components/ui/button";
+import { br, hojeISO } from "@/lib/datas";
 import { exigirUsuario } from "@/server/sessao";
 import { detalheAluno, listarAlunos } from "@/server/queries/escola";
 import { abaixoDaMeta, formatarNota, formatarPercentual } from "@/lib/calculos";
@@ -17,9 +20,9 @@ export default async function AlunosPage({ searchParams }: PageProps<"/alunos">)
   const q = String(sp.q ?? "").toLowerCase(); const filtro = String(sp.filtro ?? "");
   const usuario = await exigirUsuario();
   const todos = await listarAlunos();
-  const lista = todos.filter((a) => a.situacao === "ativo"
+  const lista = todos.filter((a) => (filtro === "desligados" ? a.situacao !== "ativo" : a.situacao === "ativo")
     && a.nome.toLowerCase().includes(q)
-    && (!filtro || (filtro === "bolsistas" ? a.bolsista : filtro === "atencao" ? a.atencao : String(a.nivel) === filtro)));
+    && (!filtro || filtro === "desligados" || (filtro === "bolsistas" ? a.bolsista : filtro === "atencao" ? a.atencao : String(a.nivel) === filtro)));
   const idSel = Number(sp.id) || lista[0]?.id;
   const sel = idSel ? await detalheAluno(idSel) : null;
   const params = (id: number) => new URLSearchParams({ ...(q && { q }), ...(filtro && { filtro }), id: String(id) });
@@ -62,6 +65,9 @@ export default async function AlunosPage({ searchParams }: PageProps<"/alunos">)
               <h2 className="text-xl font-semibold">{sel.nome}</h2>
               <p className="text-sm text-muted-foreground">Nível {sel.nivel}{sel.bolsista && ` · bolsista${sel.fundacao ? ` (${sel.fundacao})` : ""}`}</p>
             </div>
+            {sel.situacao !== "ativo" && (
+              <p className="rounded-lg border bg-muted px-3 py-2 text-sm">Desligado em {sel.dataSaida && br(sel.dataSaida)}. Motivo: {sel.motivoSaida}</p>
+            )}
             <div className="grid grid-cols-2 gap-3">
               <div className={cn("rounded-lg border p-3", abaixoDaMeta(sel.frequencia) && "border-alerta/30 bg-alerta-fundo text-alerta")}>
                 <p className="text-sm">Frequência</p>
@@ -84,7 +90,8 @@ export default async function AlunosPage({ searchParams }: PageProps<"/alunos">)
                 </li>
               ))}
             </ul>
-            <p className="text-xs text-muted-foreground">O boletim em PDF entra na próxima entrega.</p>
+            <a href={`/api/relatorios/boletim?aluno=${sel.id}`} className={buttonVariants({ size: "lg", className: "h-10" })}>Baixar boletim</a>
+            {pode(usuario.papel, "gerenciarAlunos") && <AcoesAluno aluno={sel} hoje={hojeISO()} />}
           </Card>
         )}
       </div>

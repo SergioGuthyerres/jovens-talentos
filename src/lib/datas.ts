@@ -22,3 +22,5 @@ export function saudacao(agora = new Date()) {
   const h = Number(new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO, hour: "numeric", hourCycle: "h23" }).format(agora));
   return h < 12 ? "Bom dia" : h < 18 ? "Boa tarde" : "Boa noite";
 }
+
+export const br = (iso: string) => iso.split("-").reverse().join("/"); // 02/12/2026

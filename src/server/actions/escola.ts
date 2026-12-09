@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db } from "../db";
 import { aluno, aula, matriculaNivel, pontuacaoQuestao, presenca, resultado, session, simulado, user } from "../db/schema";
@@ -10,8 +10,8 @@ import { exigirPapel, SemPermissao } from "../sessao";
 import { hojeISO } from "@/lib/datas";
 import { plural } from "@/lib/calculos";
 import {
-  alunoSchema, aulaSchema, chamadaSchema, notasSchema, simuladoSchema,
-  type AlunoDados, type AulaDados, type NotasDados, type SimuladoDados,
+  alunoEdicaoSchema, alunoSchema, aulaSchema, chamadaSchema, desligarSchema, mudarNivelSchema, notasSchema, simuladoSchema,
+  type AlunoDados, type AlunoEdicaoDados, type AulaDados, type DesligarDados, type MudarNivelDados, type NotasDados, type SimuladoDados,
 } from "@/lib/validations/escola";
 
 // Cada Server Action: 1) confere papel  2) valida com Zod  3) grava numa transação
@@ -23,6 +23,9 @@ async function protegida<T>(fn: () => Promise<T>): Promise<T | Resultado> {
     if (e instanceof SemPermissao) return { ok: false, erro: e.message };
     const msg = String((e as { cause?: { constraint?: string } }).cause?.constraint ?? "");
     if (msg === "aula_unica") return { ok: false, erro: "Este nível já tem aula desta disciplina nesta data.", campos: { data: "Já existe aula desta disciplina nesta data." } };
+    const codigo = (e as { cause?: { code?: string } }).cause?.code;
+    if (codigo === "23503") return { ok: false, erro: "Não dá para excluir: já existem lançamentos ligados a este registro." };
+    if (msg === "matricula_sem_sobreposicao") return { ok: false, erro: "A data conflita com o período atual do aluno.", campos: { data: "Use uma data depois do início no nível atual." } };
     if (msg === "simulado_unico") return { ok: false, erro: "Este nível já tem simulado nesta data.", campos: { data: "Já existe simulado nesta data." } };
     console.error(e);
     return { ok: false, erro: "Não foi possível salvar. Tente de novo." };
@@ -158,5 +161,151 @@ export async function alternarBloqueio(userId: string, bloquear: boolean): Promi
     });
     revalidatePath("/admin/usuarios");
     return { ok: true as const, mensagem: bloquear ? "Usuário desativado. As sessões abertas foram encerradas." : "Usuário reativado." };
+  });
+}
+
+// ── Aulas: editar e excluir (só sem chamada lançada, RF08) ─────────────────
+async function semChamada(aulaId: number) {
+  const [{ n }] = (await db.execute(sql`select count(*)::int as n from presenca where aula_id = ${aulaId}`)).rows as { n: number }[];
+  return n === 0;
+}
+
+export async function editarAula(id: number, dados: AulaDados): Promise<Resultado> {
+  return protegida(async () => {
+    const u = await exigirPapel("fazerChamada");
+    const v = aulaSchema.safeParse(dados);
+    if (!v.success) return errosDeCampo(v.error);
+    if (!(await semChamada(id))) return { ok: false as const, erro: "Esta aula já tem chamada. Corrija a chamada em vez de mudar a aula." };
+    await db.transaction(async (tx) => {
+      const [antes] = await tx.select().from(aula).where(eq(aula.id, id));
+      const [depois] = await tx.update(aula).set(v.data).where(eq(aula.id, id)).returning();
+      await registrar(tx, { tabela: "aula", registroId: id, acao: "alterar", antes, depois, userId: u.id });
+    });
+    revalidatePath("/chamada"); revalidatePath("/");
+    return { ok: true as const, mensagem: "Aula atualizada." };
+  });
+}
+
+export async function excluirAula(id: number): Promise<Resultado> {
+  return protegida(async () => {
+    const u = await exigirPapel("fazerChamada");
+    if (!(await semChamada(id))) return { ok: false as const, erro: "Esta aula já tem chamada lançada e não pode ser excluída." };
+    await db.transaction(async (tx) => {
+      const [antes] = await tx.delete(aula).where(eq(aula.id, id)).returning();
+      await registrar(tx, { tabela: "aula", registroId: id, acao: "excluir", antes, userId: u.id });
+    });
+    revalidatePath("/chamada"); revalidatePath("/");
+    return { ok: true as const, mensagem: "Aula excluída." };
+  });
+}
+
+// ── Simulados: editar e excluir (só sem resultados, RF11) ──────────────────
+async function semResultados(simuladoId: number) {
+  const [{ n }] = (await db.execute(sql`select count(*)::int as n from resultado where simulado_id = ${simuladoId}`)).rows as { n: number }[];
+  return n === 0;
+}
+
+export async function editarSimulado(id: number, dados: SimuladoDados): Promise<Resultado> {
+  return protegida(async () => {
+    const u = await exigirPapel("lancarNotas");
+    const v = simuladoSchema.safeParse(dados);
+    if (!v.success) return errosDeCampo(v.error);
+    if (!(await semResultados(id))) return { ok: false as const, erro: "Este simulado já tem notas lançadas e não pode ser alterado." };
+    await db.transaction(async (tx) => {
+      const [antes] = await tx.select().from(simulado).where(eq(simulado.id, id));
+      const [depois] = await tx.update(simulado).set(v.data).where(eq(simulado.id, id)).returning();
+      await registrar(tx, { tabela: "simulado", registroId: id, acao: "alterar", antes, depois, userId: u.id });
+    });
+    revalidatePath("/notas"); revalidatePath("/");
+    return { ok: true as const, mensagem: "Simulado atualizado." };
+  });
+}
+
+export async function excluirSimulado(id: number): Promise<Resultado> {
+  return protegida(async () => {
+    const u = await exigirPapel("lancarNotas");
+    if (!(await semResultados(id))) return { ok: false as const, erro: "Este simulado já tem notas lançadas e não pode ser excluído." };
+    await db.transaction(async (tx) => {
+      const [antes] = await tx.delete(simulado).where(eq(simulado.id, id)).returning();
+      await registrar(tx, { tabela: "simulado", registroId: id, acao: "excluir", antes, userId: u.id });
+    });
+    revalidatePath("/notas"); revalidatePath("/");
+    return { ok: true as const, mensagem: "Simulado excluído." };
+  });
+}
+
+// ── Alunos: editar, mudar de nível, desligar e reativar (só admin) ─────────
+// Aluno nunca é apagado: "excluir" é desligar, com motivo e data (regra 3).
+export async function editarAluno(id: number, dados: AlunoEdicaoDados): Promise<Resultado> {
+  return protegida(async () => {
+    const u = await exigirPapel("gerenciarAlunos");
+    const v = alunoEdicaoSchema.safeParse(dados);
+    if (!v.success) return errosDeCampo(v.error);
+    const { fundacao, ...resto } = v.data;
+    await db.transaction(async (tx) => {
+      const [antes] = await tx.select().from(aluno).where(eq(aluno.id, id));
+      const [depois] = await tx.update(aluno).set({ ...resto, fundacao: resto.bolsista ? fundacao || null : null }).where(eq(aluno.id, id)).returning();
+      await registrar(tx, { tabela: "aluno", registroId: id, acao: "alterar", antes, depois, userId: u.id });
+    });
+    revalidatePath("/alunos");
+    return { ok: true as const, mensagem: "Alterações salvas.", id };
+  });
+}
+
+export async function mudarNivel(alunoId: number, dados: MudarNivelDados): Promise<Resultado> {
+  return protegida(async () => {
+    const u = await exigirPapel("gerenciarAlunos");
+    const v = mudarNivelSchema.safeParse(dados);
+    if (!v.success) return errosDeCampo(v.error);
+    const { nivelId, data } = v.data;
+    await db.transaction(async (tx) => {
+      const [atual] = await tx.select().from(matriculaNivel).where(and(eq(matriculaNivel.alunoId, alunoId), isNull(matriculaNivel.fim)));
+      if (!atual) throw new Error("Aluno sem nível atual.");
+      if (atual.nivelId === nivelId) return;
+      if (atual.inicio >= data) {
+        // Começou no nível hoje: só corrige o nível, sem criar um período vazio.
+        await tx.update(matriculaNivel).set({ nivelId, inicio: data }).where(eq(matriculaNivel.id, atual.id));
+      } else {
+        // Fecha o período atual e abre o novo. Os resultados antigos ficam no nível antigo.
+        await tx.update(matriculaNivel).set({ fim: data }).where(eq(matriculaNivel.id, atual.id));
+        await tx.insert(matriculaNivel).values({ alunoId, nivelId, inicio: data });
+      }
+      await registrar(tx, { tabela: "matricula_nivel", registroId: alunoId, acao: "alterar", antes: { nivelId: atual.nivelId }, depois: { nivelId, desde: data }, userId: u.id });
+    });
+    revalidatePath("/alunos"); revalidatePath("/");
+    return { ok: true as const, mensagem: `Aluno agora está no Nível ${nivelId}.` };
+  });
+}
+
+export async function desligarAluno(alunoId: number, dados: DesligarDados): Promise<Resultado> {
+  return protegida(async () => {
+    const u = await exigirPapel("gerenciarAlunos");
+    const v = desligarSchema.safeParse(dados);
+    if (!v.success) return errosDeCampo(v.error);
+    await db.transaction(async (tx) => {
+      const [antes] = await tx.select().from(aluno).where(eq(aluno.id, alunoId));
+      await tx.update(aluno).set({ situacao: "desligado", motivoSaida: v.data.motivo, dataSaida: v.data.data }).where(eq(aluno.id, alunoId));
+      await tx.update(matriculaNivel).set({ fim: sql`greatest(${matriculaNivel.inicio}, ${v.data.data}::date)` })
+        .where(and(eq(matriculaNivel.alunoId, alunoId), isNull(matriculaNivel.fim)));
+      await registrar(tx, { tabela: "aluno", registroId: alunoId, acao: "alterar", antes: { situacao: antes?.situacao },
+        depois: { situacao: "desligado", motivo: v.data.motivo, data: v.data.data }, userId: u.id });
+    });
+    revalidatePath("/alunos"); revalidatePath("/");
+    return { ok: true as const, mensagem: "Aluno desligado. O histórico dele foi mantido." };
+  });
+}
+
+export async function reativarAluno(alunoId: number): Promise<Resultado> {
+  return protegida(async () => {
+    const u = await exigirPapel("gerenciarAlunos");
+    const hoje = hojeISO();
+    await db.transaction(async (tx) => {
+      const [ultima] = (await tx.execute(sql`select nivel_id, fim::text as fim from matricula_nivel where aluno_id = ${alunoId} order by inicio desc limit 1`)).rows as { nivel_id: number; fim: string | null }[];
+      await tx.update(aluno).set({ situacao: "ativo", motivoSaida: null, dataSaida: null }).where(eq(aluno.id, alunoId));
+      if (ultima && ultima.fim) await tx.insert(matriculaNivel).values({ alunoId, nivelId: ultima.nivel_id, inicio: ultima.fim > hoje ? ultima.fim : hoje });
+      await registrar(tx, { tabela: "aluno", registroId: alunoId, acao: "alterar", antes: { situacao: "desligado" }, depois: { situacao: "ativo" }, userId: u.id });
+    });
+    revalidatePath("/alunos"); revalidatePath("/");
+    return { ok: true as const, mensagem: "Aluno reativado no último nível em que estava." };
   });
 }

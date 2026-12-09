@@ -5,7 +5,7 @@ import { useTransition } from "react";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
-const FILTROS = [["", "Todos"], ["1", "Nível 1"], ["2", "Nível 2"], ["3", "Nível 3"], ["bolsistas", "Bolsistas"], ["atencao", "Precisa de atenção"]];
+const FILTROS = [["", "Todos"], ["1", "Nível 1"], ["2", "Nível 2"], ["3", "Nível 3"], ["bolsistas", "Bolsistas"], ["atencao", "Precisa de atenção"], ["desligados", "Desligados"]];
 
 // Busca e filtros ficam na URL; a lista é filtrada no servidor.
 export function FiltrosAlunos() {

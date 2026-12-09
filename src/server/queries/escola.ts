@@ -49,20 +49,22 @@ export async function listarAlunos() {
            (select avg(nota)::float from v_desempenho_aluno d where d.aluno_id = a.id) as media,
            exists (select 1 from v_alertas v where v.aluno_id = a.id) as atencao
     from aluno a
-    left join matricula_nivel m on m.aluno_id = a.id and m.fim is null
+    left join lateral (select nivel_id from matricula_nivel mm where mm.aluno_id = a.id order by mm.inicio desc limit 1) m on true
     order by a.nome`);
 }
 
 export async function detalheAluno(id: number) {
   await exigirPapel("verRelatorios");
-  const [a] = await linhas<AlunoLinha & { anoEscolar: string; fundacao: string | null; presencas: number; aulas: number }>(sql`
+  const [a] = await linhas<AlunoLinha & { anoEscolar: string; fundacao: string | null; presencas: number; aulas: number; motivoSaida: string | null; dataSaida: string | null }>(sql`
     select a.id, a.nome, a.ano_escolar as "anoEscolar", a.fundacao, m.nivel_id as nivel, a.bolsista, a.situacao,
+           a.motivo_saida as "motivoSaida", a.data_saida::text as "dataSaida",
            (select avg(presente)::float from v_frequencia_aluno f where f.aluno_id = a.id) as frequencia,
            (select coalesce(sum(presente), 0)::int from v_frequencia_aluno f where f.aluno_id = a.id) as presencas,
            (select count(*)::int from v_frequencia_aluno f where f.aluno_id = a.id) as aulas,
            (select avg(nota)::float from v_desempenho_aluno d where d.aluno_id = a.id) as media,
            exists (select 1 from v_alertas v where v.aluno_id = a.id) as atencao
-    from aluno a left join matricula_nivel m on m.aluno_id = a.id and m.fim is null
+    from aluno a
+    left join lateral (select nivel_id from matricula_nivel mm where mm.aluno_id = a.id order by mm.inicio desc limit 1) m on true
     where a.id = ${id}`);
   if (!a) return null;
   const areas = await linhas<{ area: string; media: number | null }>(sql`
@@ -76,17 +78,17 @@ export async function detalheAluno(id: number) {
 }
 
 // ── Chamada ────────────────────────────────────────────────────────────────
-export type AulaLinha = { id: number; data: string; nivel: number; disciplina: string; professor: string | null; presentes: number; total: number };
+export type AulaLinha = { id: number; data: string; nivel: number; disciplinaId: number; disciplina: string; professor: string | null; presentes: number; total: number };
 
 export async function listarAulas(ate: string) {
   await exigirPapel("fazerChamada");
   return linhas<AulaLinha>(sql`
-    select a.id, a.data::text as data, a.nivel_id as nivel, d.nome as disciplina, d.professor,
+    select a.id, a.data::text as data, a.nivel_id as nivel, a.disciplina_id as "disciplinaId", d.nome as disciplina, d.professor,
            count(p.*) filter (where p.status = 'presente')::int as presentes, count(p.*)::int as total
     from aula a join disciplina d on d.id = a.disciplina_id
     left join presenca p on p.aula_id = a.id
-    where a.data <= ${ate}
-    group by a.id, d.nome, d.professor order by a.data desc, a.nivel_id limit 30`);
+    where a.data <= ${ate}::date + 30 -- inclui as aulas planejadas do próximo mês
+    group by a.id, d.nome, d.professor order by a.data desc, a.nivel_id limit 40`);
 }
 
 export async function aulaParaChamada(id: number) {
@@ -142,4 +144,18 @@ export async function listarUsuarios() {
   return linhas<{ id: string; nome: string; email: string; papel: string; banned: boolean; criado: string }>(sql`
     select id, name as nome, email, role as papel, banned, created_at::date::text as criado
     from "user" order by (role = 'pendente') desc, name`);
+}
+
+// ── Histórico (RF20) ───────────────────────────────────────────────────────
+export const POR_PAGINA = 20;
+
+export async function listarHistorico(pagina: number) {
+  await exigirPapel("gerenciarUsuarios");
+  const [{ total }] = await linhas<{ total: number }>(sql`select count(*)::int as total from historico`);
+  const itens = await linhas<{ id: number; quando: string; quem: string; tabela: string; registroId: string; acao: string; antes: unknown; depois: unknown }>(sql`
+    select h.id, to_char(h.criado_em at time zone 'America/Fortaleza', 'DD/MM/YYYY HH24:MI') as quando, u.name as quem,
+           h.tabela, h.registro_id as "registroId", h.acao, h.antes, h.depois
+    from historico h join "user" u on u.id = h.user_id
+    order by h.criado_em desc, h.id desc limit ${POR_PAGINA} offset ${(pagina - 1) * POR_PAGINA}`);
+  return { total, itens };
 }

@@ -8,6 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Cabecalho } from "@/components/cabecalho";
 import { EstadoVazio } from "@/components/estado-vazio";
 import { NovaAulaForm } from "@/components/chamada/nova-aula-form";
+import { AcoesAula } from "@/components/chamada/acoes-aula";
 import { listarAulas } from "@/server/queries/escola";
 import { diaCurto, diaSemana, hojeISO } from "@/lib/datas";
 
@@ -18,7 +19,7 @@ export default async function ChamadaPage() {
   const aulas = await listarAulas(hoje);
   return (
     <>
-      <Cabecalho titulo="Chamada" subtitulo="Uma chamada por aula. Um sábado com Geometria e Álgebra gera duas chamadas." />
+      <Cabecalho titulo="Chamada" subtitulo="Uma chamada por aula. Aula sem chamada pode ser editada ou excluída." />
       <Card className="mb-6 gap-3 px-5 py-5">
         <h2 className="font-semibold">Nova aula</h2>
         <NovaAulaForm hoje={hoje} />
@@ -27,7 +28,7 @@ export default async function ChamadaPage() {
         {aulas.length === 0 ? (
           <EstadoVazio icone={CalendarX} titulo="Nenhuma aula criada" texto="Crie a primeira aula no formulário acima. Em seguida você já faz a chamada." />
         ) : (
-          <Table>
+          <Table className="min-w-[600px]">
             <TableHeader><TableRow><TableHead className="pl-5">Data</TableHead><TableHead>Aula</TableHead><TableHead>Chamada</TableHead><TableHead /></TableRow></TableHeader>
             <TableBody>
               {aulas.map((a) => (
@@ -36,7 +37,10 @@ export default async function ChamadaPage() {
                   <TableCell>Nível {a.nivel} · {a.disciplina}</TableCell>
                   <TableCell>{a.total ? <span className="tabular"><Badge variant="secondary">Feita</Badge> <span className="text-muted-foreground">{a.presentes} de {a.total} presentes</span></span> : <Badge variant="outline">Pendente</Badge>}</TableCell>
                   <TableCell className="pr-5 text-right">
-                    <Link href={`/chamada/${a.id}`} className={buttonVariants({ size: "sm", variant: a.total ? "outline" : "default" })}>{a.total ? "Corrigir" : "Fazer chamada"}</Link>
+                    <span className="inline-flex items-center justify-end gap-1">
+                      {!a.total && <AcoesAula aula={{ id: a.id, nivel: a.nivel, disciplinaId: a.disciplinaId, data: a.data, rotulo: `${a.disciplina} de ${diaCurto(a.data)}` }} />}
+                      <Link href={`/chamada/${a.id}`} className={buttonVariants({ size: "sm", variant: a.total ? "outline" : "default" })}>{a.total ? "Corrigir" : "Fazer chamada"}</Link>
+                    </span>
                   </TableCell>
                 </TableRow>
               ))}

@@ -43,3 +43,15 @@ export const notasSchema = z.object({
   })).refine((l) => l.every((x) => x.faltou || x.pontos), "Preencha as 4 questões ou marque Faltou."),
 });
 export type NotasDados = z.infer<typeof notasSchema>;
+
+export const alunoEdicaoSchema = alunoSchema.omit({ nivelId: true });
+export type AlunoEdicaoDados = z.infer<typeof alunoEdicaoSchema>;
+
+export const mudarNivelSchema = z.object({ nivelId, data });
+export type MudarNivelDados = z.infer<typeof mudarNivelSchema>;
+
+export const desligarSchema = z.object({
+  motivo: z.string().trim().min(3, "Escreva o motivo do desligamento."),
+  data,
+});
+export type DesligarDados = z.infer<typeof desligarSchema>;

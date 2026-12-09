@@ -8,6 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Cabecalho } from "@/components/cabecalho";
 import { EstadoVazio } from "@/components/estado-vazio";
 import { NovoSimuladoForm } from "@/components/notas/novo-simulado-form";
+import { AcoesSimulado } from "@/components/notas/acoes-simulado";
 import { listarSimulados } from "@/server/queries/escola";
 import { diaCurto, hojeISO } from "@/lib/datas";
 import { formatarNota } from "@/lib/calculos";
@@ -33,7 +34,7 @@ export default async function NotasPage() {
         {simulados.length === 0 ? (
           <EstadoVazio icone={ClipboardList} titulo="Nenhum simulado criado" texto="Crie o simulado do nível no formulário acima para lançar as notas." />
         ) : (
-          <Table>
+          <Table className="min-w-[600px]">
             <TableHeader><TableRow><TableHead className="pl-5">Data</TableHead><TableHead>Nível</TableHead><TableHead>Notas</TableHead><TableHead className="text-right">Média</TableHead><TableHead /></TableRow></TableHeader>
             <TableBody>
               {simulados.map((s) => (
@@ -43,7 +44,10 @@ export default async function NotasPage() {
                   <TableCell>{s.lancados ? <span><Badge variant="secondary">Lançadas</Badge> <span className="text-muted-foreground">{s.lancados} alunos</span></span> : <Badge variant="outline">Faltam as notas</Badge>}</TableCell>
                   <TableCell className="text-right font-medium tabular">{formatarNota(s.media)}</TableCell>
                   <TableCell className="pr-5 text-right">
-                    <Link href={`/notas/${s.id}`} className={buttonVariants({ size: "sm", variant: s.lancados ? "outline" : "default" })}>{s.lancados ? "Ver notas" : "Lançar notas"}</Link>
+                    <span className="inline-flex items-center justify-end gap-1">
+                      {!s.lancados && <AcoesSimulado simulado={{ id: s.id, nivel: s.nivel, data: s.data, rotulo: diaCurto(s.data) }} />}
+                      <Link href={`/notas/${s.id}`} className={buttonVariants({ size: "sm", variant: s.lancados ? "outline" : "default" })}>{s.lancados ? "Ver notas" : "Lançar notas"}</Link>
+                    </span>
                   </TableCell>
                 </TableRow>
               ))}

@@ -14,6 +14,8 @@ Projeto da disciplina Desenvolvimento Front-End com Next.js (IFMA, Campus Timon)
 | Formulários | React Hook Form + Zod (o mesmo esquema valida no navegador e no servidor) |
 | Autenticação | Better Auth (e-mail e senha, plugin `admin` para papéis e bloqueio) |
 | Banco | PostgreSQL 17 + Drizzle ORM (migrações versionadas em `drizzle/`) |
+| Relatórios | @react-pdf/renderer (PDF) e ExcelJS (planilha .xlsx), gerados num Route Handler |
+| Testes | Vitest (regras de cálculo, datas, permissões e validações) |
 
 ## Como executar
 
@@ -48,6 +50,7 @@ Os alunos, aulas e notas do seed são inventados. Dados reais de alunos (menores
 | --- | --- |
 | `npm run build` | Build de produção |
 | `npm run lint` / `npm run typecheck` | ESLint e checagem de tipos |
+| `npm test` | Testes das regras com Vitest |
 | `npm run db:generate` | Gera uma migração depois de mudar `schema.ts` |
 | `npm run db:studio` | Abre o Drizzle Studio para ver o banco |
 
@@ -59,29 +62,34 @@ src/
 │  ├─ (auth)/            login, cadastro, aguardando-aprovacao (layout com painel escuro)
 │  ├─ (app)/             área logada (layout com menu no topo)
 │  │  ├─ page.tsx        Início: aulas de hoje, notas pendentes, quem precisa de atenção
-│  │  ├─ chamada/        lista de aulas, nova aula, [id] = chamada da aula
-│  │  ├─ notas/          lista de simulados, novo simulado, [id] = notas do simulado
-│  │  ├─ alunos/         lista com busca, filtros e ficha; novo (só admin)
-│  │  ├─ relatorios/     tela inicial dos relatórios
-│  │  └─ admin/usuarios/ aprovar contas, definir papel, desativar (só admin)
-│  └─ api/auth/[...all]/ Route Handler do Better Auth
+│  │  ├─ chamada/        aulas: criar, editar, excluir; [id] = fazer ou corrigir a chamada
+│  │  ├─ notas/          simulados: criar, editar, excluir; [id] = lançar as notas
+│  │  ├─ alunos/         lista, busca, filtros e ficha; novo e [id]/editar (só admin)
+│  │  ├─ relatorios/     turma, período e download dos arquivos
+│  │  └─ admin/          usuarios (aprovar, papel, desativar) e historico (só admin)
+│  └─ api/
+│     ├─ auth/[...all]/  Route Handler do Better Auth
+│     └─ relatorios/[tipo]/ Route Handler dos PDFs e planilhas
 ├─ components/           ui/ (shadcn), layout/, auth/, chamada/, notas/, alunos/, admin/
 ├─ server/
 │  ├─ auth.ts            configuração do Better Auth
 │  ├─ sessao.ts          obterUsuario, exigirUsuario, exigirPapel
 │  ├─ db/                schema.ts (Drizzle) e conexão
 │  ├─ queries/           leituras (só servidor)
-│  └─ actions/           Server Actions de escrita
+│  ├─ actions/           Server Actions de escrita
+│  └─ relatorios/        montagem dos PDFs e das planilhas
 ├─ lib/                  validations/ (Zod), permissoes.ts, calculos.ts, datas.ts
 └─ proxy.ts              redireciona para /login quem não tem cookie de sessão
 drizzle/                 migrações SQL (estrutura, regras e views)
 scripts/seed.ts          dados de exemplo
+tests/                   testes com Vitest
 ```
 
 ## Como os dados circulam
 
 - **Leitura:** as páginas são Server Components. Elas chamam funções de `server/queries`, que conferem o papel do usuário e leem o banco. Frequência e médias vêm de views SQL (`v_frequencia_aluno`, `v_desempenho_aluno`, `v_alertas`).
 - **Escrita:** formulários e grades são Client Components que chamam Server Actions em `server/actions`. Cada ação confere o papel, valida com Zod, grava numa transação junto com o registro em `historico` e chama `revalidatePath`.
+- **Arquivos:** os relatórios saem de `/api/relatorios/[tipo]` (Route Handler), que usa as mesmas consultas e a mesma verificação de papel das páginas. Sem sessão o pedido volta para `/login`; conta sem permissão recebe 403.
 - **Client Components** só onde há estado ou evento: formulários, grade de chamada (marcações e colar o print), grade de notas (nota calculada enquanto se digita), filtros de alunos e o item ativo do menu.
 
 ## Autenticação e permissões
@@ -92,16 +100,39 @@ scripts/seed.ts          dados de exemplo
 
 Três camadas: o `proxy.ts` confere se existe cookie; o layout `(app)` lê a sessão e barra a conta pendente; `exigirPapel()` em cada query e Server Action é a verificação que vale. A tabela de permissões fica em `src/lib/permissoes.ts`.
 
-## Entrega 3: o que está pronto
+## Funcionalidades
 
-- [x] Projeto Next.js com TypeScript, Tailwind CSS e shadcn/ui
-- [x] Estrutura de diretórios e rotas, com layouts separados para a área pública e a logada
-- [x] Banco PostgreSQL com 14 tabelas, restrições e views, em migrações versionadas
-- [x] Better Auth: cadastro, login, logout, conta pendente, aprovação e desativação
-- [x] Telas: Início, Chamada, Notas, Alunos, Novo aluno, Usuários e Relatórios (só a tela)
-- [x] Validação no navegador e no servidor, toasts de sucesso e erro, carregamento e estados vazios
+| Módulo | O que faz | Quem |
+| --- | --- | --- |
+| Acesso | Cadastro, login, logout, conta pendente, aprovação com papel e desativação | Todos / Admin |
+| Chamada | Criar, editar e excluir aula (só sem chamada); marcar P ou F de todos numa tela; corrigir | Tutor e Admin |
+| Notas | Criar, editar e excluir simulado (só sem notas); lançar as 4 questões com a nota calculada na hora | Tutor e Admin (corrigir: Admin) |
+| Alunos | Listar, buscar e filtrar; ficha com frequência, média e áreas; cadastrar, editar, mudar de nível, desligar e reativar | Ver: todos · Alterar: Admin |
+| Início | Aulas do dia, simulados sem notas, alunos abaixo de 75% ou sem fazer simulados | Tutor e Admin |
+| Relatórios | Listas de frequência em PDF (uma página por aula, no modelo da UFMA), resumo da turma e notas em planilha, boletim individual em PDF, com filtro de turma e período | Tutor e Admin |
+| Histórico | Quem criou, alterou ou excluiu o quê, quando, com o valor anterior | Admin |
 
-**Próxima entrega:** PDFs e planilhas dos relatórios, editar e excluir aula e simulado, editar, mudar de nível e desligar aluno, e o histórico de alterações na tela.
+### CRUD exigido pelo trabalho
+
+| Entidade | Cadastrar | Listar | Editar | Excluir |
+| --- | --- | --- | --- | --- |
+| Aluno | `/alunos/novo` | `/alunos` | `/alunos/[id]/editar` e mudar de nível | Desligar, com motivo e data. Nada é apagado, e o aluno pode ser reativado |
+| Aula | `/chamada` | `/chamada` | Diálogo na lista | Exclusão real, só sem chamada lançada |
+| Simulado | `/notas` | `/notas` | Diálogo na lista | Exclusão real, só sem notas lançadas |
+
+## Entrega 4: como cada item foi atendido
+
+| Item do enunciado | Onde está |
+| --- | --- |
+| Aplicação web funcional | Todas as telas leem e gravam no PostgreSQL |
+| Interface responsiva | Menu no topo rola de lado no celular; tabelas rolam dentro do cartão; chamada com botões de 40 px |
+| Autenticação com Better Auth | `src/server/auth.ts`, `/api/auth/[...all]`, telas de login e cadastro |
+| Proteção de páginas e funcionalidades | `proxy.ts`, layout `(app)` e `exigirPapel()` em cada query, Server Action e Route Handler |
+| Server e Client Components | Páginas e cartões no servidor; formulários, grades, diálogos e filtros com `"use client"` |
+| Integração com PostgreSQL | Drizzle ORM, 14 tabelas, restrições `check`, `unique`, `exclude` e 3 views |
+| Operações CRUD | Tabela acima |
+| Validação dos formulários | Zod no navegador (React Hook Form) e de novo na Server Action, com erro embaixo do campo |
+| Feedback de carregamento, sucesso e erro | `loading.tsx` com Skeleton, botões "Salvando…", toasts do Sonner, `error.tsx` e estados vazios |
 
 ## Decisões em relação à Entrega 2
 

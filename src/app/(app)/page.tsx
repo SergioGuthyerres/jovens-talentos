@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CalendarPlus, Check, FileSpreadsheet } from "lucide-react";
+import { CalendarPlus, Check } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EstadoVazio } from "@/components/estado-vazio";
@@ -85,9 +85,11 @@ export default async function InicioPage() {
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-neutral-950 px-5 py-4 text-white">
         <div>
           <h2 className="font-semibold">Planilha de frequência</h2>
-          <p className="text-sm text-neutral-300">Os 3 níveis, atualizada até hoje. A exportação entra na próxima entrega.</p>
+          <p className="text-sm text-neutral-300">Os 3 níveis, atualizada até hoje, pronta para enviar.</p>
         </div>
-        <span className="flex items-center gap-2 rounded-lg bg-white/10 px-3 py-2 text-sm"><FileSpreadsheet className="size-4" aria-hidden /> Em desenvolvimento</span>
+        {/* Download de arquivo: <a> comum, porque <Link> faria navegação dentro do app. */}
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+        <a href="/api/relatorios/resumo-turma?nivel=todos" className={buttonVariants({ variant: "outline", size: "lg", className: "text-foreground" })}>Baixar planilha</a>
       </div>
     </div>
   );
