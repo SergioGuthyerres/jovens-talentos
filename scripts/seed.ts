@@ -4,7 +4,7 @@
  * Uso: npm run db:seed   (só roda se a tabela de alunos estiver vazia)
  */
 import "dotenv/config";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { auth } from "../src/server/auth";
 import { db } from "../src/server/db";
 import * as t from "../src/server/db/schema";
@@ -26,7 +26,12 @@ const PROFESSORES = ["Prof. Marcos", "Prof. Helena", "Prof. Rui", "Prof. Lúcia"
 async function usuario(nome: string, email: string, senha: string, papel: "admin" | "tutor" | "pendente") {
   const [existe] = await db.select().from(t.user).where(eq(t.user.email, email));
   const id = existe?.id ?? (await auth.api.signUpEmail({ body: { name: nome, email, password: senha } })).user.id;
-  await db.update(t.user).set({ role: papel }).where(eq(t.user.id, id));
+  await db.update(t.user).set({ role: papel, banned: false }).where(eq(t.user.id, id));
+  // Conta que já existia: a senha volta a ser a do .env (o hash é feito pelo próprio Better Auth).
+  if (existe) {
+    const hash = await (await auth.$context).password.hash(senha);
+    await db.update(t.account).set({ password: hash }).where(and(eq(t.account.userId, id), eq(t.account.providerId, "credential")));
+  }
   return id;
 }
 
