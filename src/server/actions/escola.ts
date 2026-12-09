@@ -309,3 +309,21 @@ export async function reativarAluno(alunoId: number): Promise<Resultado> {
     return { ok: true as const, mensagem: "Aluno reativado no último nível em que estava." };
   });
 }
+
+// Recusar uma conta pendente: a conta é apagada (sessões e credencial vão junto,
+// por cascade) e a recusa fica no histórico. Conta já aprovada não é apagada:
+// para ela existe "Desativar", que mantém o que a pessoa lançou.
+export async function recusarConta(userId: string): Promise<Resultado> {
+  return protegida(async () => {
+    const u = await exigirPapel("gerenciarUsuarios");
+    const [alvo] = await db.select({ id: user.id, name: user.name, email: user.email, role: user.role }).from(user).where(eq(user.id, userId));
+    if (!alvo) return { ok: false as const, erro: "Conta não encontrada. Ela pode já ter sido recusada." };
+    if (alvo.role !== "pendente") return { ok: false as const, erro: "Só contas pendentes podem ser recusadas. Use Desativar para contas aprovadas." };
+    await db.transaction(async (tx) => {
+      await tx.delete(user).where(eq(user.id, userId));
+      await registrar(tx, { tabela: "user", registroId: userId, acao: "excluir", antes: { nome: alvo.name, email: alvo.email, role: "pendente" }, depois: { recusada: true }, userId: u.id });
+    });
+    revalidatePath("/admin/usuarios");
+    return { ok: true as const, mensagem: `Conta de ${alvo.name} recusada.` };
+  });
+}

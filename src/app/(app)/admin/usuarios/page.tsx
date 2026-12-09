@@ -17,7 +17,7 @@ export default async function UsuariosPage() {
   const usuarios = await listarUsuarios();
   return (
     <div className="mx-auto max-w-3xl">
-      <Cabecalho titulo="Usuários" subtitulo="Contas novas ficam pendentes até você aprovar e escolher o papel." />
+      <Cabecalho titulo="Usuários" subtitulo="Contas novas ficam pendentes até você aprovar, escolhendo o papel, ou recusar." />
       <Card className="gap-0 py-0">
         <ul className="divide-y">
           {usuarios.map((u) => (
@@ -27,7 +27,7 @@ export default async function UsuariosPage() {
                 <p className="truncate text-sm text-muted-foreground">{u.email}</p>
               </div>
               {u.banned ? <Badge variant="destructive">Desativado</Badge> : <Badge variant={u.papel === "pendente" ? "outline" : "secondary"}>{PAPEL[u.papel]}</Badge>}
-              {u.papel === "pendente" ? <AprovarConta userId={u.id} /> : u.id !== eu.id && <BloqueioConta userId={u.id} bloqueado={u.banned} />}
+              {u.papel === "pendente" ? <AprovarConta userId={u.id} nome={u.nome} email={u.email} /> : u.id !== eu.id && <BloqueioConta userId={u.id} bloqueado={u.banned} />}
             </li>
           ))}
         </ul>
