@@ -152,10 +152,33 @@ export const POR_PAGINA = 20;
 export async function listarHistorico(pagina: number) {
   await exigirPapel("gerenciarUsuarios");
   const [{ total }] = await linhas<{ total: number }>(sql`select count(*)::int as total from historico`);
-  const itens = await linhas<{ id: number; quando: string; quem: string; tabela: string; registroId: string; acao: string; antes: unknown; depois: unknown }>(sql`
+  // "alvo" é o nome legível do registro alterado. Se ele já foi apagado
+  // (conta recusada, aula excluída), o nome vem do valor guardado em "antes" ou "depois".
+  const itens = await linhas<{ id: number; quando: string; quem: string; tabela: string; registroId: string; alvo: string | null; acao: string; antes: unknown; depois: unknown }>(sql`
     select h.id, to_char(h.criado_em at time zone 'America/Fortaleza', 'DD/MM/YYYY HH24:MI') as quando, u.name as quem,
-           h.tabela, h.registro_id as "registroId", h.acao, h.antes, h.depois
-    from historico h join "user" u on u.id = h.user_id
+           h.tabela, h.registro_id as "registroId", h.acao, h.antes, h.depois,
+           case h.tabela
+             when 'user' then coalesce(ru.name, coalesce(h.antes, h.depois)->>'nome', coalesce(h.antes, h.depois)->>'name')
+             when 'aluno' then ra.nome
+             when 'matricula_nivel' then ra.nome
+             when 'aula' then 'Nível ' || coalesce(au.nivel_id::text, coalesce(h.antes, h.depois)->>'nivelId') || ' · ' || ad.nome
+               || ' de ' || to_char(coalesce(au.data, (coalesce(h.antes, h.depois)->>'data')::date), 'DD/MM')
+             when 'presenca' then 'Nível ' || au.nivel_id || ' · ' || ad.nome || ' de ' || to_char(au.data, 'DD/MM')
+             when 'simulado' then 'Nível ' || coalesce(rs.nivel_id::text, coalesce(h.antes, h.depois)->>'nivelId')
+               || ' de ' || to_char(coalesce(rs.data, (coalesce(h.antes, h.depois)->>'data')::date), 'DD/MM')
+             when 'resultado' then rra.nome || ' · simulado de ' || to_char(rrs.data, 'DD/MM')
+           end as alvo
+    from historico h
+    join "user" u on u.id = h.user_id
+    left join "user" ru on h.tabela = 'user' and ru.id = h.registro_id
+    left join aluno ra on h.tabela in ('aluno', 'matricula_nivel') and ra.id::text = h.registro_id
+    left join aula au on h.tabela in ('aula', 'presenca') and au.id::text = h.registro_id
+    left join disciplina ad on ad.id = coalesce(au.disciplina_id, (coalesce(h.antes, h.depois)->>'disciplinaId')::smallint)
+      and h.tabela in ('aula', 'presenca')
+    left join simulado rs on h.tabela = 'simulado' and rs.id::text = h.registro_id
+    left join resultado r on h.tabela = 'resultado' and r.id::text = h.registro_id
+    left join aluno rra on rra.id = r.aluno_id
+    left join simulado rrs on rrs.id = r.simulado_id
     order by h.criado_em desc, h.id desc limit ${POR_PAGINA} offset ${(pagina - 1) * POR_PAGINA}`);
   return { total, itens };
 }

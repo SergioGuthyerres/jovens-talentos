@@ -45,7 +45,8 @@ export default async function HistoricoPage({ searchParams }: PageProps<"/admin/
                 <TableRow key={h.id} className="align-top">
                   <TableCell className="pl-5 tabular">{h.quando}</TableCell>
                   <TableCell>{h.quem}</TableCell>
-                  <TableCell><Badge variant={h.acao === "excluir" ? "destructive" : "secondary"}>{ACAO[h.acao]}</Badge> {TABELA[h.tabela] ?? h.tabela} <span className="text-muted-foreground">nº {h.registroId.slice(0, 8)}</span></TableCell>
+                  <TableCell><Badge variant={h.acao === "excluir" ? "destructive" : "secondary"}>{ACAO[h.acao]}</Badge> {TABELA[h.tabela] ?? h.tabela}{" "}
+                    <span className={h.alvo ? "font-medium" : "text-muted-foreground"}>{h.alvo ?? "registro removido"}</span></TableCell>
                   <TableCell className="max-w-56 font-mono text-xs whitespace-normal break-all text-muted-foreground">{resumo(h.antes)}</TableCell>
                   <TableCell className="max-w-56 pr-5 font-mono text-xs whitespace-normal break-all">{resumo(h.depois)}</TableCell>
                 </TableRow>
